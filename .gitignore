@@ -1,0 +1,14 @@
+/state/
+/auto.json
+/auto-status.json
+/slot.lock
+*.tmp
+*.log
+*.zip
+*.toml
+.env*
+*.pem
+*.key
+__pycache__/
+.venv/
+.ruff_cache/

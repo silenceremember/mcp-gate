@@ -1,0 +1,12 @@
+{
+  "defaults": {
+    "idle_seconds": 180,
+    "wait_seconds": 25,
+    "handoff": true
+  },
+  "servers": {
+    "unityMCP": {
+      "select_tool": "set_active_instance"
+    }
+  }
+}
