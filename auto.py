@@ -59,7 +59,19 @@ def select(name, spec, skip):
     return base(name, spec)[0] == "direct"
 
 
-def sync():
+def prior_gate(name, spec):
+    args = spec.get("args", [])
+    if len(args) < 6 or args[:3] != ["-I", "-S", "-B"] or args[4] != name:
+        return None
+    script = Path(args[3])
+    if not script.is_absolute() or script.name.lower() != "gate.py":
+        return None
+    if str(script).startswith("\\\\") or not spec.get("command"):
+        return None
+    return script.parent
+
+
+def sync(*, upgrade=False):
     o = options()
     if not o.get("enabled"):
         return []
@@ -72,13 +84,21 @@ def sync():
     changed = []
     skipped = []
     for name, spec in servers.items():
-        if not select(name, spec, o.get("exclude", [])):
+        prior = prior_gate(name, spec) if upgrade else None
+        if prior:
+            if prior == root and Path(spec["command"]) == Path(sys.executable):
+                continue
+            original = spec["args"][5:]
+            spec_to_check = {**spec, "command": original[0], "args": original[1:]}
+        else:
+            spec_to_check = spec
+        if not select(name, spec_to_check, o.get("exclude", [])):
             continue
         # NTFS is normally case-insensitive; avoid sharing a cache across names.
         if sum(n.casefold() == name.casefold() for n in servers) != 1:
             skipped.append(name)
             continue
-        original = [spec["command"], *spec.get("args", [])]
+        original = [spec_to_check["command"], *spec_to_check.get("args", [])]
         new = [sys.executable, "-I", "-S", "-B", str(gate), name, *original]
         try:
             candidate = modify(text, name, new)
@@ -116,12 +136,19 @@ def sync():
         finally:
             tmp.unlink(missing_ok=True)
     if changed or skipped:
-        atomic(
-            report,
-            encode(
-                {"time": int(time.time()), "enrolled": changed, "unsupported": skipped}
-            ),
-        )
+        try:
+            atomic(
+                report,
+                encode(
+                    {
+                        "time": int(time.time()),
+                        "enrolled": changed,
+                        "unsupported": skipped,
+                    }
+                ),
+            )
+        except OSError:
+            pass  # The config has already been committed.
     return changed
 
 

@@ -78,11 +78,21 @@ def main():
     )
     parser.add_argument(
         "action",
-        choices=["list", "enable", "disable", "refresh", "auto-on", "auto-off", "sync"],
+        choices=[
+            "list",
+            "enable",
+            "disable",
+            "refresh",
+            "auto-on",
+            "auto-off",
+            "sync",
+            "restore",
+        ],
     )
     parser.add_argument("servers", nargs="*")
     args = parser.parse_args()
     action = args.action
+    restoring = action == "restore"
     if config.is_symlink():
         raise ValueError("Symlinked config is not supported")
     original = config.read_bytes()
@@ -91,6 +101,18 @@ def main():
     servers = parsed.get("mcp_servers", {})
     from auto import options, override, set_auto, sync
 
+    if action == "restore":
+        if args.servers:
+            parser.error("restore does not take server names")
+        options()
+        args.servers = [
+            n for n, s in servers.items() if "command" in s and base(n, s)[0] == "gate"
+        ]
+        set_auto(False)
+        if not args.servers:
+            print("No managed servers.")
+            return
+        action = "disable"
     if action in ("auto-on", "auto-off", "sync"):
         if args.servers:
             parser.error("This command does not take server names")
@@ -188,7 +210,7 @@ def main():
     data = (
         b"\xef\xbb\xbf" if original.startswith(b"\xef\xbb\xbf") else b""
     ) + text.encode("utf-8")
-    if action == "disable":
+    if action == "disable" and not restoring:
         override(args.servers, True)
     if data != original:
         tmp = config.with_name("config.mcp-" + str(os.getpid()) + ".tmp")

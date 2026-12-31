@@ -4,32 +4,32 @@ Run local MCP servers on demand in Codex for Windows.
 
 Opening several Codex chats can leave several copies of the same server in memory. MCP Gate gives each connection a small Python launcher and allows one active server process per registered name in a Gate installation. After the first successful discovery, launchers can answer from a local catalog until a request needs the server.
 
-**Windows · Python 3.11 or newer · Standard library only**
+## [Download MCP Gate for Windows x64](https://github.com/silenceremember/mcp-gate/releases/latest/download/MCP-Gate-Setup.exe)
 
-## Getting started
+**Run the EXE once, then restart Codex.** Setup finds your Codex profile, installs Gate in `%LOCALAPPDATA%\MCP Gate` and enables automatic management of eligible local servers. The final dialog lists the servers it found. Setup works offline, runs under your user account and includes a private Python runtime. It leaves system Python and PATH alone.
 
-[Download MCP Gate](https://github.com/silenceremember/mcp-gate/releases/latest) and extract the ZIP into a permanent, writable folder under your user account. Open PowerShell there. Make sure `python.exe` is on your PATH.
+Each server still needs its own dependencies. Gate can release session state when a server goes idle. Use `disable NAME` for servers that must stay connected.
+
+Run setup again to update or rescan. It keeps settings and exclusions, migrates existing Gate launch commands and enables automatic enrollment again. Restart Codex before removing a previous portable copy. Windows may show a publisher warning for this unsigned installer.
+
+## Managing servers
+
+Open PowerShell and check the current status.
 
 ```powershell
-python.exe --version
+Set-Location "$env:LOCALAPPDATA\MCP Gate"
 .\mcp-gate.cmd list
 ```
 
-Choose a local stdio server from the list. This example uses a server named `blender`.
+The first connection starts the server to learn its tools. A **cold** entry has no saved catalog yet. **Idle** means the server slot is free. **Running** means a launcher holds the slot.
 
-```powershell
-.\mcp-gate.cmd enable blender
-```
-
-Restart Codex and run `list` again. The first connection starts the server to learn its tools. A **cold** entry has no saved catalog yet. **Idle** means the server slot is free. **Running** means a launcher holds the slot.
-
-## Automatic setup
+## Automatic enrollment
 
 ```powershell
 .\mcp-gate.cmd auto-on
 ```
 
-This opts in all eligible servers already configured in the user profile. While at least one Gate launcher is open, one launcher watches for further edits. Run `sync` to check immediately with automatic setup enabled. Restart Codex to apply changes to existing connections.
+Setup runs this step for you. While at least one Gate launcher is open, one launcher watches for further edits. Run `sync` to check immediately with automatic setup enabled. Restart Codex to apply changes to existing connections. If you start with no managed servers, rerun setup after adding your first eligible one.
 
 Automatic setup skips HTTP entries, required or disabled servers, remote environments, known built-ins, explicit auth entries and names that collide on Windows. It only considers local commands already in the user configuration. A server can pass these checks and still depend on a persistent session.
 
@@ -40,6 +40,7 @@ Automatic setup skips HTTP entries, required or disabled servers, remote environ
 | `disable NAME` | Restore direct startup and exclude the server from automatic setup |
 | `refresh NAME` | Clear a catalog after a server or tool update |
 | `auto-off` | Stop automatic enrollment and keep existing wrappers |
+| `restore` | Turn off enrollment and restore all managed startup commands |
 
 You can pass several names to `enable`, `disable` or `refresh`.
 
@@ -66,13 +67,21 @@ Discovery responses can include private tool descriptions, resource names and se
 
 ## Removal
 
-Run `auto-off`, use `list` to find the managed names, then run `disable` for each one. Restart Codex and check that the entries are direct before removing the folder.
+Run `.\mcp-gate.cmd restore` in the installation folder, restart Codex and confirm the servers are direct with `.\mcp-gate.cmd list`. You can now delete the MCP Gate folder.
 
-## Tests
+## Portable version
 
-Both checks use temporary Codex profiles and synthetic servers on Windows.
+The [release ZIP](https://github.com/silenceremember/mcp-gate/releases/latest) requires Python 3.11 or newer on PATH. Extract it to a permanent folder, open PowerShell there and run `.\mcp-gate.cmd auto-on` or `.\mcp-gate.cmd enable NAME`. Restart Codex.
+
+## Build and test
+
+Build on Windows x64 with Python 3.11+ and the .NET Framework compiler. The build script downloads the [CPython 3.14.11 embeddable package](https://www.python.org/downloads/release/python-31411/), checks its SHA-256 and includes the distribution with its license. You can pass the original runtime ZIP as an argument for an offline build. The result is `dist\MCP-Gate-Setup.exe`.
 
 ```powershell
+python.exe -I -S -B installer\build.py
 python.exe -I -S -B tests\test_gate_core.py
 python.exe -I -S -B tests\test_auto.py
+python.exe -I -S -B tests\test_setup.py
 ```
+
+Tests use isolated temporary profiles and synthetic servers. The setup test launches the built EXE with `--quiet` and checks migration, repeat installation, automatic enrollment and restoration.

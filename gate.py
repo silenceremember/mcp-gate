@@ -262,8 +262,20 @@ def run(name, cmd):
 
     def launch(replay):
         nonlocal proc
+        command = cmd
+        # CreateProcess searches the host interpreter directory before PATH.
+        # A bare python command belongs to the user's server, not our private runtime.
+        if cmd[0].casefold() in ("python", "python.exe", "pythonw", "pythonw.exe"):
+            import shutil
+
+            resolved = shutil.which(cmd[0])
+            if not resolved:
+                raise FileNotFoundError(
+                    "Python for this MCP server is missing from PATH"
+                )
+            command = [resolved, *cmd[1:]]
         proc = subprocess.Popen(
-            cmd,
+            command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             creationflags=subprocess.CREATE_NO_WINDOW,
