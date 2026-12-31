@@ -1,27 +1,33 @@
 # MCP Gate
 
-Run local MCP servers on demand in Codex for Windows.
+Run local MCP servers on demand in Codex for Windows. One shared process keeps the connections open across chats. Workers start when a request needs them and shut down after three minutes of inactivity by default.
 
-One shared Gate process handles open Codex connections on Windows. Each connection keeps its own input, output, working directory and environment. Gate starts at most one worker per registered server name in an installation. After the first successful discovery, it can answer from a local catalog until the chat needs a live server.
+**[Download for Windows x64](https://github.com/silenceremember/mcp-gate/releases/latest/download/MCP-Gate-Setup.exe)** · [Portable ZIP](https://github.com/silenceremember/mcp-gate/releases/latest) · [Run the benchmark](#reproduce-the-test)
 
-## [Download MCP Gate for Windows x64](https://github.com/silenceremember/mcp-gate/releases/latest/download/MCP-Gate-Setup.exe)
+## 30 connections, one Gate process
 
-**Run the EXE once, then restart Codex.** Setup finds your Codex profile, installs Gate in `%LOCALAPPDATA%\MCP Gate` and enables automatic management of eligible local servers. The final dialog lists the servers it found. Setup works offline, runs under your user account and includes a private Python runtime. It leaves system Python and PATH alone.
+With 30 open connections, Gate 0.3.0 used **17.3 MiB** of private RAM in this test. Gate 0.2.0 used **198.3 MiB**. Both versions exited after the last connection closed.
 
-Each server still needs its own dependencies. Gate can release session state when a server goes idle. Use `disable NAME` for servers that must stay connected.
+![Windows test output comparing Gate processes, private memory and commit at 5, 15 and 30 open connections](docs/screenshots/benchmark.png)
 
-Run setup again to update or rescan. It keeps settings and exclusions, migrates existing Gate launch commands and enables automatic enrollment again. When upgrading from 0.2 or earlier, fully quit and reopen Codex once. Processes started by the old version keep their existing connections until the client closes. Windows may show a publisher warning for this unsigned installer.
+The test uses five simulated servers with cached tool lists. It measures Gate processes only. Running a real tool adds the memory used by its server.
 
-## Managing servers
+## Setup
 
-Open PowerShell and check the current status.
+Run the installer once, then fully quit and reopen Codex. Setup installs Gate under `%LOCALAPPDATA%\MCP Gate`, finds your profile and enables automatic enrollment. It works offline and includes its own Python runtime. Each MCP server still needs its own dependencies.
+
+Run the installer again to update or rescan. It migrates existing Gate launch commands, keeps your settings and exclusions, and turns enrollment back on. Windows may warn about the unsigned installer.
+
+## Check your servers
 
 ```powershell
 Set-Location "$env:LOCALAPPDATA\MCP Gate"
 .\mcp-gate.cmd list
 ```
 
-The list shows the shared host PID and connection count when active. The first connection starts the server to learn its tools. A **cold** entry has no saved catalog yet. **Idle** means the server slot is free. **Running** means a launcher holds the slot.
+![Gate reports one host with 30 connections and five idle servers in the test profile](docs/screenshots/status.png)
+
+Here, all five servers are **idle**. Gate answered discovery requests from its cache. **Running** means a worker holds the server slot. **Cold** means Gate still needs to discover the tools.
 
 ## How connections work
 
@@ -79,6 +85,20 @@ Run `.\mcp-gate.cmd restore` in the installation folder, restart Codex and confi
 
 The [release ZIP](https://github.com/silenceremember/mcp-gate/releases/latest) requires Python 3.11 or newer on PATH. Extract it to a permanent folder, open PowerShell there and run `.\mcp-gate.cmd auto-on` or `.\mcp-gate.cmd enable NAME`. Restart Codex.
 
+## Reproduce the test
+
+From a Git clone with both release tags, run this on Windows x64 with Python 3.11 or newer.
+
+```powershell
+python -I -S -B tests\benchmark.py --list
+```
+
+[The benchmark](tests/benchmark.py) reads the two tags with `git show` and runs each in a temporary profile. It keeps the first five connections open while adding ten more, then another fifteen. Each client initializes and requests the tool list. The test verifies that the same 0.3.0 host handles every step and that no Gate processes remain after disconnect.
+
+Windows reports private working set as **Private MiB** and private bytes as **Commit MiB**. The figures exclude Codex, console windows and the test driver. Each row is a single snapshot. Memory varies by machine and workload.
+
+The terminal images show the benchmark output and the separate status output from `--list`, with color added for readability.
+
 ## Build and test
 
 Build on Windows x64 with Python 3.11+ and the .NET Framework compiler. The build script downloads the [CPython 3.14.11 embeddable package](https://www.python.org/downloads/release/python-31411/), checks its SHA-256 and includes the distribution with its license. You can pass the original runtime ZIP as an argument for an offline build. The result is `dist\MCP-Gate-Setup.exe`.
@@ -91,4 +111,11 @@ python.exe -I -S -B tests\test_host.py
 python.exe -I -S -B tests\test_setup.py
 ```
 
-Tests use isolated temporary profiles and synthetic servers. The host test opens 30 connections across five server names and checks worker isolation, adapter exit and host shutdown. The setup test launches the built EXE with `--quiet` and checks migration, repeat installation, automatic enrollment and restoration.
+The tests use temporary profiles and synthetic servers.
+
+| Test | What it checks |
+| --- | --- |
+| [Worker lifecycle](tests/test_gate_core.py) | Cold start, cached discovery, handoff, idle exit and reactivation |
+| [Automatic enrollment](tests/test_auto.py) | New entries, name collisions, exclusions and opt-out |
+| [Concurrent connections](tests/test_host.py) | 30 clients, separate environments and working directories, calls through the last connection and host shutdown |
+| [Windows setup](tests/test_setup.py) | Installation, updates, migration, exclusions and restoration through the built EXE |
