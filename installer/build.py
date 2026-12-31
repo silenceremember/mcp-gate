@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory() as tmp:
             "auto.py",
             "manage.py",
             "gate.py",
+            "host.py",
             "settings.json",
             "mcp-gate.cmd",
             "README.md",

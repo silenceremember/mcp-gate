@@ -7,10 +7,20 @@ import time
 import tomllib
 from pathlib import Path
 
+
+def wait_stop(folder):
+    for _ in range(110):
+        if not (folder / "state/host.json").exists():
+            time.sleep(0.4)
+            return
+        time.sleep(0.1)
+    raise AssertionError("Shared Gate process did not shut down")
+
+
 root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as tmp:
     d = Path(tmp)
-    for n in ("gate.py", "auto.py", "manage.py"):
+    for n in ("gate.py", "auto.py", "manage.py", "host.py"):
         shutil.copyfile(root / n, d / n)
     env = dict(os.environ, CODEX_HOME=tmp)
     c = d / "config.toml"
@@ -91,3 +101,4 @@ TEST="a"
         p.stdin.close()
         p.wait(8)
     assert p.returncode == 0
+    wait_stop(d)

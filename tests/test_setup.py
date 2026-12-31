@@ -9,6 +9,16 @@ import time
 import tomllib
 from pathlib import Path
 
+
+def wait_stop(folder):
+    for _ in range(110):
+        if not (folder / "state/host.json").exists():
+            time.sleep(0.4)
+            return
+        time.sleep(0.1)
+    raise AssertionError("Shared Gate process did not shut down")
+
+
 root = Path(__file__).resolve().parents[1]
 exe = root / "dist" / "MCP-Gate-Setup.exe"
 with tempfile.TemporaryDirectory(prefix="Gate test ") as tmp:
@@ -101,6 +111,7 @@ for line in sys.stdin:
         before["mcp_servers"]["new"] = {"command": "new.exe"}
         launcher.stdin.close()
         assert launcher.wait(10) == 0
+    wait_stop(installed)
     run(cli, "disable", "local", "new")
     setup()
     assert read() == before

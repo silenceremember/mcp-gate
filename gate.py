@@ -58,26 +58,6 @@ def encode(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-def send(obj):
-    sys.stdout.buffer.write(encode(obj) + b"\n")
-    sys.stdout.buffer.flush()
-
-
-def answer(req, result):
-    send({"jsonrpc": "2.0", "id": req["id"], "result": result})
-
-
-def error(req, text, code=-32000):
-    if "id" in req:
-        send(
-            {
-                "jsonrpc": "2.0",
-                "id": req["id"],
-                "error": {"code": code, "message": text},
-            }
-        )
-
-
 # Two independent byte ranges. A queued client holds byte 1 while awaiting 0.
 # Windows releases these on exit, including an unexpected client exit.
 class Lease:
@@ -132,7 +112,24 @@ class Lease:
             self.held = False
 
 
-def run(name, cmd):
+def run(name, cmd, source, sink, diagnostics, cwd, env):
+    def send(obj):
+        sink.write(encode(obj) + b"\n")
+        sink.flush()
+
+    def answer(req, result):
+        send({"jsonrpc": "2.0", "id": req["id"], "result": result})
+
+    def error(req, text, code=-32000):
+        if "id" in req:
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req["id"],
+                    "error": {"code": code, "message": text},
+                }
+            )
+
     d = paths(name)
     pref = readjson(os.path.join(HERE, "settings.json"))
     settings = {**pref.get("defaults", {}), **pref.get("servers", {}).get(name, {})}
@@ -182,7 +179,6 @@ def run(name, cmd):
         return False
 
     # Only small standard-library modules are loaded until the first live RPC.
-    source = sys.stdin.buffer
     while True:
         line = source.readline()
         if not line:
@@ -262,22 +258,13 @@ def run(name, cmd):
 
     def launch(replay):
         nonlocal proc
-        command = cmd
-        # CreateProcess searches the host interpreter directory before PATH.
-        # A bare python command belongs to the user's server, not our private runtime.
-        if cmd[0].casefold() in ("python", "python.exe", "pythonw", "pythonw.exe"):
-            import shutil
-
-            resolved = shutil.which(cmd[0])
-            if not resolved:
-                raise FileNotFoundError(
-                    "Python for this MCP server is missing from PATH"
-                )
-            command = [resolved, *cmd[1:]]
         proc = subprocess.Popen(
-            command,
+            cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
+            stderr=diagnostics,
+            env=env,
+            cwd=cwd,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
         atomic(
@@ -410,8 +397,8 @@ def run(name, cmd):
                     catalog[method] = result
                     if "initialize" in catalog and "tools/list" in catalog:
                         atomic(cachepath, encode(catalog))
-        sys.stdout.buffer.write(ln)
-        sys.stdout.buffer.flush()
+        sink.write(ln)
+        sink.flush()
 
     try:
         q.put((None, line))
@@ -447,7 +434,7 @@ def run(name, cmd):
 
 
 def auto_election():
-    # No independent watcher process. If the leader closes another launcher can take over.
+    # One profile watcher per installation, independent of the number of chats.
     try:
         profile = os.path.abspath(
             os.path.join(
@@ -470,8 +457,7 @@ def auto_election():
 
 
 if __name__ == "__main__":
-    if os.path.isfile(os.path.join(HERE, "auto.json")):
-        import threading
+    sys.path.insert(0, HERE)
+    from host import attach
 
-        threading.Thread(target=auto_election, daemon=True).start()
-    run(valid(sys.argv[1]), sys.argv[2:])
+    attach(valid(sys.argv[1]), sys.argv[2:])

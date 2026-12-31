@@ -8,6 +8,16 @@ import time
 import tomllib
 from pathlib import Path
 
+
+def wait_stop(folder):
+    for _ in range(110):
+        if not (folder / "state/host.json").exists():
+            time.sleep(0.4)
+            return
+        time.sleep(0.1)
+    raise AssertionError("Shared Gate process did not shut down")
+
+
 root = Path(__file__).resolve().parents[1]
 fake_worker = """import time,os,json,sys
 for s in sys.stdin:
@@ -39,7 +49,7 @@ with tempfile.TemporaryDirectory() as dr:
     home = Path(dr)
     stub = home / "worker.py"
     stub.write_text(fake_worker)
-    for fname in ["gate.py", "manage.py", "auto.py"]:
+    for fname in ["gate.py", "manage.py", "auto.py", "host.py"]:
         shutil.copyfile(root / fname, home / fname)
     (home / "settings.json").write_text('{"defaults":{"idle_seconds":1.0}}')
     env = dict(os.environ, CODEX_HOME=dr)
@@ -91,7 +101,9 @@ with tempfile.TemporaryDirectory() as dr:
             assert json.loads(status.read_text())["worker"] == pid
             new_pid = rpc(second, "tools/call", 3)["pid"]
             assert new_pid != pid
-            assert json.loads(status.read_text())["launcher"] == second.pid
+            assert second.wait(5) == p.wait(5) == 0
+            broker = json.loads((home / "state/host.json").read_bytes())["pid"]
+            assert json.loads(status.read_text())["launcher"] == broker
             print("Cached discovery and handoff OK")
             time.sleep(2)
             assert not status.exists()
@@ -100,12 +112,17 @@ with tempfile.TemporaryDirectory() as dr:
             second.stdin.close()
             assert second.wait(10) == 0
 
-        assert not (home / "state/sample/active.json").exists()
+        for _ in range(60):
+            if not status.exists():
+                break
+            time.sleep(0.1)
+        assert not status.exists()
         assert rpc(p, "tools/call", 4)["pid"] != pid
         print("Cold start, idle exit and reactivation OK")
     finally:
         p.stdin.close()
         p.wait(10)
+        wait_stop(home)
     manage("refresh", "sample")
     manage("disable", "other", "sample")
     assert before == tomllib.loads(c.read_text())

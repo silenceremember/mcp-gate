@@ -125,6 +125,15 @@ def main():
         )
         return
     if action == "list":
+        from host import status
+
+        shared = status()
+        if shared:
+            print(
+                "Host PID:", shared["pid"], "Open connections:", shared["connections"]
+            )
+        else:
+            print("Shared host: idle")
         opt = options()
         print(
             "Auto:",
